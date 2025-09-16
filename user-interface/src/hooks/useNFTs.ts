@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ethers } from 'ethers';
 import { ERC721Contract, NFT } from '../contracts/erc721';
 import { fetchUserNFTsFromGwscan, fetchNFTFromGwscan } from '../services/gwscan';
+import { useNFTContractConfig } from './useNFTContractConfig';
 
 interface UseNFTsState {
   nfts: NFT[];
@@ -9,19 +10,26 @@ interface UseNFTsState {
   error: string | null;
 }
 
-// Common ERC721 contract addresses on Godwoken (you can expand this list)
-const KNOWN_NFT_CONTRACTS = [
-  // Add known NFT contract addresses here
-  `0xabd318eec719a1b38d4eafda0b7465ab16eb1641`,
-];
-
-export const useNFTs = (account: string | null, provider: ethers.BrowserProvider | null) => {
+export const useNFTs = (
+  account: string | null,
+  provider: ethers.BrowserProvider | null,
+  enableAutoFetch: boolean = true
+) => {
   const [state, setState] = useState<UseNFTsState>({
     nfts: [],
     loading: false,
     error: null,
   });
 
+  const { shouldShowContract, config, contracts, whitelistedContracts } = useNFTContractConfig();
+
+  // Create a stable dependency that only changes when enabled contracts change
+  const enabledContractsKey = React.useMemo(() => {
+    return whitelistedContracts
+      .map(c => c.address.toLowerCase())
+      .sort()
+      .join(',');
+  }, [whitelistedContracts]);
 
   const fetchAllNFTs = useCallback(async () => {
     if (!account) {
@@ -32,32 +40,89 @@ export const useNFTs = (account: string | null, provider: ethers.BrowserProvider
     setState(prev => ({ ...prev, loading: true, error: null }));
 
     try {
-      // Use Gwscan API to fetch all NFTs for the user
-      const gwscanNFTs = await fetchUserNFTsFromGwscan(account);
+      // Use setTimeout to make this non-blocking
+      setTimeout(async () => {
+        try {
+          let allNFTs: NFT[] = [];
 
-      const allNFTs: NFT[] = gwscanNFTs.map(gwNFT => {
-        // Handle image URL
-        let imageUrl = gwNFT.metadata?.image;
-        if (imageUrl && typeof imageUrl === 'string' && imageUrl.startsWith('ipfs://')) {
-          imageUrl = imageUrl.replace('ipfs://', 'https://ipfs.io/ipfs/');
+          if (config.STRICT_FILTER && whitelistedContracts.length === 0) {
+            // No enabled contracts in strict mode = no NFTs
+            setState({
+              nfts: [],
+              loading: false,
+              error: 'No contracts enabled. Enable contracts in Contract Settings to view NFTs.',
+            });
+            return;
+          }
+
+          if (config.STRICT_FILTER) {
+            // Strict mode: Only fetch from enabled contracts
+            for (const contract of whitelistedContracts) {
+              try {
+                const contractNFTs = await fetchUserNFTsFromGwscan(account, contract.address);
+                const processedNFTs = contractNFTs.map(gwNFT => {
+                  // Handle image URL
+                  let imageUrl = gwNFT.metadata?.image;
+                  if (imageUrl && typeof imageUrl === 'string' && imageUrl.startsWith('ipfs://')) {
+                    imageUrl = imageUrl.replace('ipfs://', 'https://ipfs.io/ipfs/');
+                  }
+
+                  return {
+                    tokenId: gwNFT.token_id,
+                    contractAddress: gwNFT.contract_address,
+                    contractName: gwNFT.contract_info.name,
+                    contractSymbol: gwNFT.contract_info.symbol,
+                    tokenURI: '',
+                    metadata: gwNFT.metadata,
+                    imageUrl: typeof imageUrl === 'string' ? imageUrl : undefined
+                  };
+                });
+                allNFTs = [...allNFTs, ...processedNFTs];
+              } catch (error) {
+                console.warn(`Failed to fetch NFTs for contract ${contract.address}:`, error);
+              }
+            }
+          } else {
+            // Permissive mode: Fetch all NFTs, then filter
+            const gwscanNFTs = await fetchUserNFTsFromGwscan(account);
+            allNFTs = gwscanNFTs
+              .filter(gwNFT => shouldShowContract(gwNFT.contract_address))
+              .map(gwNFT => {
+                // Handle image URL
+                let imageUrl = gwNFT.metadata?.image;
+                if (imageUrl && typeof imageUrl === 'string' && imageUrl.startsWith('ipfs://')) {
+                  imageUrl = imageUrl.replace('ipfs://', 'https://ipfs.io/ipfs/');
+                }
+
+                return {
+                  tokenId: gwNFT.token_id,
+                  contractAddress: gwNFT.contract_address,
+                  contractName: gwNFT.contract_info.name,
+                  contractSymbol: gwNFT.contract_info.symbol,
+                  tokenURI: '',
+                  metadata: gwNFT.metadata,
+                  imageUrl: typeof imageUrl === 'string' ? imageUrl : undefined
+                };
+              });
+          }
+
+          setState({
+            nfts: allNFTs,
+            loading: false,
+            error: allNFTs.length === 0
+              ? config.STRICT_FILTER
+                ? 'No NFTs found from whitelisted contracts.'
+                : 'No NFTs found for this address.'
+              : null,
+          });
+        } catch (error) {
+          setState({
+            nfts: [],
+            loading: false,
+            error: error instanceof Error ? error.message : 'Failed to fetch NFTs',
+          });
         }
-
-        return {
-          tokenId: gwNFT.token_id,
-          contractAddress: gwNFT.contract_address,
-          contractName: gwNFT.contract_info.name,
-          contractSymbol: gwNFT.contract_info.symbol,
-          tokenURI: '', // Not provided by Gwscan, but we have metadata directly
-          metadata: gwNFT.metadata,
-          imageUrl: typeof imageUrl === 'string' ? imageUrl : undefined
-        };
-      });
-
-      setState({
-        nfts: allNFTs,
-        loading: false,
-        error: allNFTs.length === 0 ? 'No NFTs found for this address.' : null,
-      });
+      }, 0);
     } catch (error) {
       setState({
         nfts: [],
@@ -65,7 +130,7 @@ export const useNFTs = (account: string | null, provider: ethers.BrowserProvider
         error: error instanceof Error ? error.message : 'Failed to fetch NFTs',
       });
     }
-  }, [account]);
+  }, [account, shouldShowContract, config.STRICT_FILTER, enabledContractsKey]);
 
   const fetchNFTsFromAddress = useCallback(async (contractAddress: string) => {
     if (!account) return;
@@ -73,32 +138,43 @@ export const useNFTs = (account: string | null, provider: ethers.BrowserProvider
     setState(prev => ({ ...prev, loading: true, error: null }));
 
     try {
-      // Use Gwscan API to fetch NFTs from specific contract
-      const gwscanNFTs = await fetchUserNFTsFromGwscan(account, contractAddress);
+      // Use setTimeout to make this non-blocking
+      setTimeout(async () => {
+        try {
+          // Use Gwscan API to fetch NFTs from specific contract
+          const gwscanNFTs = await fetchUserNFTsFromGwscan(account, contractAddress);
 
-      const contractNFTs: NFT[] = gwscanNFTs.map(gwNFT => {
-        // Handle image URL
-        let imageUrl = gwNFT.metadata?.image;
-        if (imageUrl && typeof imageUrl === 'string' && imageUrl.startsWith('ipfs://')) {
-          imageUrl = imageUrl.replace('ipfs://', 'https://ipfs.io/ipfs/');
+          const contractNFTs: NFT[] = gwscanNFTs.map(gwNFT => {
+            // Handle image URL
+            let imageUrl = gwNFT.metadata?.image;
+            if (imageUrl && typeof imageUrl === 'string' && imageUrl.startsWith('ipfs://')) {
+              imageUrl = imageUrl.replace('ipfs://', 'https://ipfs.io/ipfs/');
+            }
+
+            return {
+              tokenId: gwNFT.token_id,
+              contractAddress: gwNFT.contract_address,
+              contractName: gwNFT.contract_info.name,
+              contractSymbol: gwNFT.contract_info.symbol,
+              tokenURI: '',
+              metadata: gwNFT.metadata,
+              imageUrl: typeof imageUrl === 'string' ? imageUrl : undefined
+            };
+          });
+
+          setState(prev => ({
+            nfts: [...prev.nfts.filter(nft => nft.contractAddress !== contractAddress), ...contractNFTs],
+            loading: false,
+            error: null,
+          }));
+        } catch (error) {
+          setState(prev => ({
+            ...prev,
+            loading: false,
+            error: error instanceof Error ? error.message : 'Failed to fetch NFTs from address',
+          }));
         }
-
-        return {
-          tokenId: gwNFT.token_id,
-          contractAddress: gwNFT.contract_address,
-          contractName: gwNFT.contract_info.name,
-          contractSymbol: gwNFT.contract_info.symbol,
-          tokenURI: '',
-          metadata: gwNFT.metadata,
-          imageUrl: typeof imageUrl === 'string' ? imageUrl : undefined
-        };
-      });
-
-      setState(prev => ({
-        nfts: [...prev.nfts.filter(nft => nft.contractAddress !== contractAddress), ...contractNFTs],
-        loading: false,
-        error: null,
-      }));
+      }, 0);
     } catch (error) {
       setState(prev => ({
         ...prev,
@@ -108,9 +184,12 @@ export const useNFTs = (account: string | null, provider: ethers.BrowserProvider
     }
   }, [account]);
 
+  // Only auto-fetch if enableAutoFetch is true
   useEffect(() => {
-    fetchAllNFTs();
-  }, [fetchAllNFTs]);
+    if (enableAutoFetch) {
+      fetchAllNFTs();
+    }
+  }, [fetchAllNFTs, enableAutoFetch]);
 
   return {
     ...state,

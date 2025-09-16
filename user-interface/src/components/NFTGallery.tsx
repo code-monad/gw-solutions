@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, forwardRef, useImperativeHandle } from 'react';
 import {
   Box,
   Card,
@@ -7,7 +7,6 @@ import {
   Typography,
   CircularProgress,
   Alert,
-  TextField,
   Button,
   Chip,
   IconButton,
@@ -15,14 +14,13 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Skeleton,
-  Stack,
 } from '@mui/material';
 import {
   Refresh as RefreshIcon,
   Add as AddIcon,
   OpenInNew as OpenInNewIcon,
   Image as ImageIcon,
+  Search as SearchIcon,
 } from '@mui/icons-material';
 import { useNFTs } from '../hooks/useNFTs';
 import { NFT } from '../contracts/erc721';
@@ -31,6 +29,11 @@ import { ethers } from 'ethers';
 interface NFTGalleryProps {
   account: string | null;
   provider: ethers.BrowserProvider | null;
+  autoLoad?: boolean;
+}
+
+export interface NFTGalleryRef {
+  refetch: () => void;
 }
 
 const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
@@ -43,6 +46,11 @@ const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
 
   const truncateAddress = (address: string) => {
     return `${address.slice(0, 6)}...${address.slice(-4)}`;
+  };
+
+  const openGwscan = () => {
+    const gwscanUrl = `https://v1.gwscan.com/nft-item/${nft.contractAddress}/${nft.tokenId}`;
+    window.open(gwscanUrl, '_blank');
   };
 
   return (
@@ -115,14 +123,25 @@ const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
             >
               Details
             </Button>
-            {nft.metadata?.external_url && (
+            <Box sx={{ display: 'flex', gap: 0.5 }}>
               <IconButton
                 size="small"
-                onClick={() => window.open(nft.metadata?.external_url, '_blank')}
+                onClick={openGwscan}
+                title="View on Gwscan"
+                sx={{ color: '#1976d2' }}
               >
-                <OpenInNewIcon />
+                <SearchIcon />
               </IconButton>
-            )}
+              {nft.metadata?.external_url && (
+                <IconButton
+                  size="small"
+                  onClick={() => window.open(nft.metadata?.external_url, '_blank')}
+                  title="View external link"
+                >
+                  <OpenInNewIcon />
+                </IconButton>
+              )}
+            </Box>
           </Box>
         </CardContent>
       </Card>
@@ -210,6 +229,14 @@ const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
           </Box>
         </DialogContent>
         <DialogActions>
+          <Button
+            onClick={openGwscan}
+            startIcon={<SearchIcon />}
+            variant="outlined"
+            sx={{ color: '#1976d2', borderColor: '#1976d2' }}
+          >
+            View on Gwscan
+          </Button>
           {nft.metadata?.external_url && (
             <Button
               onClick={() => window.open(nft.metadata?.external_url, '_blank')}
@@ -225,10 +252,14 @@ const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
   );
 };
 
-const NFTGallery: React.FC<NFTGalleryProps> = ({ account, provider }) => {
-  const { nfts, loading, error, refetch, fetchFromAddress } = useNFTs(account, provider);
+const NFTGallery = forwardRef<NFTGalleryRef, NFTGalleryProps>(({ account, provider, autoLoad = true }, ref) => {
+  const { nfts, loading, error, refetch, fetchFromAddress } = useNFTs(account, provider, autoLoad);
   const [newContractAddress, setNewContractAddress] = useState('');
   const [addingContract, setAddingContract] = useState(false);
+
+  useImperativeHandle(ref, () => ({
+    refetch
+  }));
 
   const handleAddContract = async () => {
     if (!newContractAddress.trim()) return;
@@ -258,7 +289,7 @@ const NFTGallery: React.FC<NFTGalleryProps> = ({ account, provider }) => {
     <Box>
       <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
         <Typography variant="h5" component="h2">
-          My NFT Collection
+          Godwoken ERC721 Assets
         </Typography>
         <Button
           startIcon={<RefreshIcon />}
@@ -272,29 +303,8 @@ const NFTGallery: React.FC<NFTGalleryProps> = ({ account, provider }) => {
       </Box>
 
       <Box sx={{ mb: 3 }}>
-        <Typography variant="h6" gutterBottom>
-          Add Specific Contract (Optional)
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-          <TextField
-            label="Contract Address"
-            value={newContractAddress}
-            onChange={(e) => setNewContractAddress(e.target.value)}
-            placeholder="0x..."
-            size="small"
-            sx={{ flexGrow: 1 }}
-          />
-          <Button
-            startIcon={<AddIcon />}
-            onClick={handleAddContract}
-            disabled={!newContractAddress.trim() || addingContract}
-            variant="contained"
-          >
-            {addingContract ? <CircularProgress size={20} /> : 'Add'}
-          </Button>
-        </Box>
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          All your NFTs are automatically loaded. Use this to refresh a specific contract.
+          All your NFTs are automatically loaded above.
         </Typography>
       </Box>
 
@@ -344,6 +354,6 @@ const NFTGallery: React.FC<NFTGalleryProps> = ({ account, provider }) => {
       )}
     </Box>
   );
-};
+});
 
 export default NFTGallery;

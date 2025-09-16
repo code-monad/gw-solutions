@@ -1,0 +1,3 @@
+export const bytesFromAnyString = (str: string): Uint8Array => {
+  return new TextEncoder().encode(str);
+};

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useWallet } from '../hooks/useWallet';
+import CKBAddressInfo from './CKBAddressInfo';
 
 const WalletConnect: React.FC = () => {
   const {
@@ -80,6 +81,16 @@ const WalletConnect: React.FC = () => {
       {error && (
         <div className="error">
           <p>{error}</p>
+        </div>
+      )}
+
+      {/* CKB Address Info - Only show when connected */}
+      {isConnected && (
+        <div style={{ marginTop: '20px' }}>
+          <CKBAddressInfo
+            ethAddress={account}
+            isVisible={true}
+          />
         </div>
       )}
     </div>

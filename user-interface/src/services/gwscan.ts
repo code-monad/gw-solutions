@@ -192,7 +192,14 @@ export async function fetchUserNFTsFromGwscan(
 
     const inventoryEntries = data.data?.inventory?.entries || [];
 
-    return inventoryEntries.map((entry: any) => ({
+    // Apply client-side filtering by contract address if specified
+    const filteredEntries = contractAddress
+      ? inventoryEntries.filter((entry: any) =>
+          entry.token_contract_address_hash?.toLowerCase() === contractAddress.toLowerCase()
+        )
+      : inventoryEntries;
+
+    return filteredEntries.map((entry: any) => ({
       contract_address: entry.token_contract_address_hash,
       token_id: entry.token_id,
       metadata: entry.token_instance?.metadata || {},
