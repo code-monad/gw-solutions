@@ -14,6 +14,10 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Checkbox,
+  FormControlLabel,
+  Badge,
+  Fab,
 } from '@mui/material';
 import {
   Refresh as RefreshIcon,
@@ -21,22 +25,41 @@ import {
   OpenInNew as OpenInNewIcon,
   Image as ImageIcon,
   Search as SearchIcon,
+  CheckCircle as CheckCircleIcon,
+  RadioButtonUnchecked as RadioButtonUncheckedIcon,
+  Assignment as AssignmentIcon,
+  Lock as LockIcon,
+  Done as DoneIcon,
+  Pending as PendingIcon,
+  Error as ErrorIcon,
 } from '@mui/icons-material';
 import { useNFTs } from '../hooks/useNFTs';
 import { NFT } from '../contracts/erc721';
 import { ethers } from 'ethers';
+import { reclaimApi } from '../services/reclaimApi';
 
 interface NFTGalleryProps {
   account: string | null;
   provider: ethers.BrowserProvider | null;
   autoLoad?: boolean;
+  selectionMode?: boolean;
+  onSelectionChange?: (selectedNFTs: NFT[]) => void;
 }
 
 export interface NFTGalleryRef {
   refetch: () => void;
+  getSelectedNFTs: () => NFT[];
+  clearSelection: () => void;
 }
 
-const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
+const NFTCard: React.FC<{
+  nft: NFT;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  isReclaimed?: boolean;
+  reclaimStatus?: string;
+  onSelectionChange?: (nft: NFT, selected: boolean) => void;
+}> = ({ nft, selectionMode = false, isSelected = false, isReclaimed = false, reclaimStatus, onSelectionChange }) => {
   const [imageError, setImageError] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -53,9 +76,151 @@ const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
     window.open(gwscanUrl, '_blank');
   };
 
+  const handleCardClick = () => {
+    if (selectionMode && onSelectionChange && !isReclaimed) {
+      onSelectionChange(nft, !isSelected);
+    }
+  };
+
+  const handleCheckboxChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    event.stopPropagation();
+    if (onSelectionChange && !isReclaimed) {
+      onSelectionChange(nft, event.target.checked);
+    }
+  };
+
+  const getReclaimStatusIcon = () => {
+    if (!reclaimStatus) return null;
+
+    switch (reclaimStatus) {
+      case 'completed':
+        return <DoneIcon sx={{ color: 'success.main', fontSize: 20 }} />;
+      case 'processing':
+        return <PendingIcon sx={{ color: 'warning.main', fontSize: 20 }} />;
+      case 'failed':
+        return <ErrorIcon sx={{ color: 'error.main', fontSize: 20 }} />;
+      case 'pending':
+        return <PendingIcon sx={{ color: 'info.main', fontSize: 20 }} />;
+      default:
+        return null;
+    }
+  };
+
+  const getReclaimStatusLabel = () => {
+    if (!reclaimStatus) return null;
+
+    const labels = {
+      completed: 'Reclaimed',
+      processing: 'Processing',
+      failed: 'Failed',
+      pending: 'Pending'
+    };
+
+    return labels[reclaimStatus as keyof typeof labels] || reclaimStatus;
+  };
+
+  const getReclaimStatusColor = () => {
+    if (!reclaimStatus) return 'default';
+
+    const colors = {
+      completed: 'success',
+      processing: 'warning',
+      failed: 'error',
+      pending: 'info'
+    };
+
+    return colors[reclaimStatus as keyof typeof colors] || 'default';
+  };
+
   return (
     <>
-      <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <Card
+        sx={{
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          cursor: selectionMode && !isReclaimed ? 'pointer' : 'default',
+          border: isSelected ? '2px solid #1976d2' :
+                  isReclaimed ? '2px solid #ccc' : '1px solid #e0e0e0',
+          backgroundColor: isSelected ? '#f3f7ff' :
+                           isReclaimed ? '#f5f5f5' : 'white',
+          position: 'relative',
+          opacity: isReclaimed ? 0.7 : 1,
+          '&:hover': selectionMode && !isReclaimed ? {
+            boxShadow: '0 4px 8px rgba(0,0,0,0.1)',
+            transform: 'translateY(-2px)',
+            transition: 'all 0.2s ease-in-out'
+          } : {}
+        }}
+        onClick={handleCardClick}
+      >
+        {/* Reclaim Status Badge */}
+        {reclaimStatus && (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 8,
+              left: 8,
+              zIndex: 2,
+            }}
+          >
+            <Chip
+              icon={getReclaimStatusIcon() || undefined}
+              label={getReclaimStatusLabel()}
+              size="small"
+              color={getReclaimStatusColor() as any}
+              sx={{
+                fontSize: '0.7rem',
+                height: '24px',
+                backgroundColor: isReclaimed ? 'rgba(76, 175, 80, 0.1)' : undefined
+              }}
+            />
+          </Box>
+        )}
+
+        {selectionMode && (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 8,
+              right: 8,
+              zIndex: 1,
+              backgroundColor: 'rgba(255,255,255,0.9)',
+              borderRadius: '50%',
+              padding: '4px'
+            }}
+          >
+            {isReclaimed ? (
+              <Box
+                sx={{
+                  width: 40,
+                  height: 40,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: '50%',
+                  backgroundColor: '#ccc'
+                }}
+              >
+                <LockIcon sx={{ color: '#666', fontSize: 20 }} />
+              </Box>
+            ) : (
+              <Checkbox
+                checked={isSelected}
+                onChange={handleCheckboxChange}
+                icon={<RadioButtonUncheckedIcon />}
+                checkedIcon={<CheckCircleIcon />}
+                size="small"
+                sx={{
+                  color: '#1976d2',
+                  '&.Mui-checked': {
+                    color: '#1976d2',
+                  },
+                }}
+              />
+            )}
+          </Box>
+        )}
         <CardMedia
           sx={{
             height: 200,
@@ -252,14 +417,57 @@ const NFTCard: React.FC<{ nft: NFT }> = ({ nft }) => {
   );
 };
 
-const NFTGallery = forwardRef<NFTGalleryRef, NFTGalleryProps>(({ account, provider, autoLoad = true }, ref) => {
+const NFTGallery = forwardRef<NFTGalleryRef, NFTGalleryProps>(({
+  account,
+  provider,
+  autoLoad = true,
+  selectionMode = false,
+  onSelectionChange
+}, ref) => {
   const { nfts, loading, error, refetch, fetchFromAddress } = useNFTs(account, provider, autoLoad);
   const [newContractAddress, setNewContractAddress] = useState('');
   const [addingContract, setAddingContract] = useState(false);
+  const [selectedNFTs, setSelectedNFTs] = useState<NFT[]>([]);
+  const [reclaimStatuses, setReclaimStatuses] = useState<{ [key: string]: { isReclaimed: boolean; status?: string } }>({});
+  const [checkingStatuses, setCheckingStatuses] = useState(false);
 
   useImperativeHandle(ref, () => ({
-    refetch
+    refetch: () => {
+      refetch();
+      checkReclaimStatuses();
+    },
+    getSelectedNFTs: () => selectedNFTs,
+    clearSelection: () => {
+      setSelectedNFTs([]);
+      onSelectionChange?.([]);
+    }
   }));
+
+  // Check reclaim statuses when NFTs change or when entering selection mode
+  React.useEffect(() => {
+    if (nfts.length > 0 && account && selectionMode) {
+      checkReclaimStatuses();
+    }
+  }, [nfts, account, selectionMode]);
+
+  const checkReclaimStatuses = async () => {
+    if (!account || nfts.length === 0) return;
+
+    setCheckingStatuses(true);
+    try {
+      const nftList = nfts.map(nft => ({
+        contractAddress: nft.contractAddress,
+        tokenId: nft.tokenId
+      }));
+
+      const statuses = await reclaimApi.checkNFTReclaimStatus(account, nftList);
+      setReclaimStatuses(statuses);
+    } catch (error) {
+      console.error('Failed to check reclaim statuses:', error);
+    } finally {
+      setCheckingStatuses(false);
+    }
+  };
 
   const handleAddContract = async () => {
     if (!newContractAddress.trim()) return;
@@ -270,6 +478,61 @@ const NFTGallery = forwardRef<NFTGalleryRef, NFTGalleryProps>(({ account, provid
       setNewContractAddress('');
     } finally {
       setAddingContract(false);
+    }
+  };
+
+  const handleNFTSelection = (nft: NFT, selected: boolean) => {
+    const nftKey = `${nft.contractAddress}-${nft.tokenId}`;
+    const reclaimStatus = reclaimStatuses[nftKey];
+
+    // Don't allow selection of reclaimed NFTs
+    if (reclaimStatus?.isReclaimed) return;
+
+    let newSelection: NFT[];
+
+    if (selected) {
+      newSelection = [...selectedNFTs, nft];
+    } else {
+      newSelection = selectedNFTs.filter(
+        selectedNft => !(selectedNft.contractAddress === nft.contractAddress && selectedNft.tokenId === nft.tokenId)
+      );
+    }
+
+    setSelectedNFTs(newSelection);
+    onSelectionChange?.(newSelection);
+  };
+
+  const isNFTSelected = (nft: NFT): boolean => {
+    return selectedNFTs.some(
+      selectedNft => selectedNft.contractAddress === nft.contractAddress && selectedNft.tokenId === nft.tokenId
+    );
+  };
+
+  const isNFTReclaimed = (nft: NFT): boolean => {
+    const nftKey = `${nft.contractAddress}-${nft.tokenId}`;
+    return reclaimStatuses[nftKey]?.isReclaimed || false;
+  };
+
+  const getNFTReclaimStatus = (nft: NFT): string | undefined => {
+    const nftKey = `${nft.contractAddress}-${nft.tokenId}`;
+    return reclaimStatuses[nftKey]?.status;
+  };
+
+  const getSelectableNFTs = () => {
+    return nfts.filter(nft => !isNFTReclaimed(nft));
+  };
+
+  const handleSelectAll = () => {
+    const selectableNFTs = getSelectableNFTs();
+
+    if (selectedNFTs.length === selectableNFTs.length) {
+      // Deselect all
+      setSelectedNFTs([]);
+      onSelectionChange?.([]);
+    } else {
+      // Select all selectable NFTs
+      setSelectedNFTs([...selectableNFTs]);
+      onSelectionChange?.([...selectableNFTs]);
     }
   };
 
@@ -287,24 +550,68 @@ const NFTGallery = forwardRef<NFTGalleryRef, NFTGalleryProps>(({ account, provid
 
   return (
     <Box>
-      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-        <Typography variant="h5" component="h2">
-          Godwoken ERC721 Assets
-        </Typography>
-        <Button
-          startIcon={<RefreshIcon />}
-          onClick={refetch}
-          disabled={loading}
-          variant="outlined"
-          size="small"
-        >
-          Refresh
-        </Button>
+      <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Typography variant="h5" component="h2">
+            {selectionMode ? 'Select NFTs to Reclaim' : 'Godwoken ERC721 Assets'}
+          </Typography>
+          {selectionMode && (
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Chip
+                label={`${selectedNFTs.length} selected`}
+                color="primary"
+                size="small"
+              />
+              {Object.values(reclaimStatuses).some(status => status.isReclaimed) && (
+                <Chip
+                  label={`${Object.values(reclaimStatuses).filter(status => status.isReclaimed).length} already reclaimed`}
+                  color="success"
+                  size="small"
+                  variant="outlined"
+                />
+              )}
+              {checkingStatuses && (
+                <Chip
+                  label="Checking status..."
+                  size="small"
+                  icon={<CircularProgress size={16} />}
+                />
+              )}
+            </Box>
+          )}
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {selectionMode && getSelectableNFTs().length > 0 && (
+            <Button
+              onClick={handleSelectAll}
+              variant="outlined"
+              size="small"
+              startIcon={selectedNFTs.length === getSelectableNFTs().length ? <RadioButtonUncheckedIcon /> : <CheckCircleIcon />}
+              disabled={checkingStatuses}
+            >
+              {selectedNFTs.length === getSelectableNFTs().length ? 'Deselect All' : `Select All (${getSelectableNFTs().length})`}
+            </Button>
+          )}
+          <Button
+            startIcon={<RefreshIcon />}
+            onClick={refetch}
+            disabled={loading}
+            variant="outlined"
+            size="small"
+          >
+            Refresh
+          </Button>
+        </Box>
       </Box>
 
       <Box sx={{ mb: 3 }}>
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          All your NFTs are automatically loaded above.
+          {selectionMode
+            ? getSelectableNFTs().length === 0 && nfts.length > 0
+              ? "All your NFTs have already been reclaimed."
+              : "Select NFTs you want to reclaim. Already reclaimed NFTs are marked and cannot be selected."
+            : "All your NFTs are automatically loaded above."
+          }
         </Typography>
       </Box>
 
@@ -341,7 +648,14 @@ const NFTGallery = forwardRef<NFTGalleryRef, NFTGalleryProps>(({ account, provid
         >
           {nfts.map((nft, index) => (
             <Box key={`${nft.contractAddress}-${nft.tokenId}`}>
-              <NFTCard nft={nft} />
+              <NFTCard
+                nft={nft}
+                selectionMode={selectionMode}
+                isSelected={isNFTSelected(nft)}
+                isReclaimed={isNFTReclaimed(nft)}
+                reclaimStatus={getNFTReclaimStatus(nft)}
+                onSelectionChange={handleNFTSelection}
+              />
             </Box>
           ))}
         </Box>
